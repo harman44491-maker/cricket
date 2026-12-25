@@ -10,17 +10,20 @@ const TEAM_ORDER: Array[String] = [
 ]
 
 ## kit colours: shirt, trim, trousers
+## Kit colours. Limited-overs shirt, trim, trousers; accent is used in the
+## menus; code is the three-letter name printed on the shirt; cap is the cap
+## colour in whites. "white_trim" is the coloured trim worn with whites.
 const TEAM_KITS := {
-	"India": {"shirt": Color(0.12, 0.32, 0.72), "trim": Color(0.98, 0.55, 0.12), "pants": Color(0.1, 0.22, 0.5), "accent": Color(1.0, 0.55, 0.1)},
-	"Australia": {"shirt": Color(0.98, 0.82, 0.12), "trim": Color(0.05, 0.35, 0.16), "pants": Color(0.95, 0.78, 0.1), "accent": Color(1.0, 0.85, 0.2)},
-	"England": {"shirt": Color(0.92, 0.93, 0.96), "trim": Color(0.75, 0.1, 0.15), "pants": Color(0.93, 0.94, 0.97), "accent": Color(0.8, 0.12, 0.16)},
-	"Pakistan": {"shirt": Color(0.05, 0.38, 0.2), "trim": Color(0.95, 0.95, 0.95), "pants": Color(0.06, 0.34, 0.18), "accent": Color(0.9, 0.9, 0.9)},
-	"New Zealand": {"shirt": Color(0.06, 0.06, 0.09), "trim": Color(0.85, 0.9, 0.95), "pants": Color(0.08, 0.08, 0.11), "accent": Color(0.9, 0.95, 1.0)},
-	"South Africa": {"shirt": Color(0.05, 0.4, 0.22), "trim": Color(0.95, 0.78, 0.12), "pants": Color(0.06, 0.36, 0.2), "accent": Color(0.95, 0.8, 0.15)},
-	"Sri Lanka": {"shirt": Color(0.1, 0.22, 0.58), "trim": Color(0.95, 0.75, 0.1), "pants": Color(0.1, 0.22, 0.55), "accent": Color(0.9, 0.15, 0.2)},
-	"Bangladesh": {"shirt": Color(0.06, 0.32, 0.2), "trim": Color(0.9, 0.15, 0.15), "pants": Color(0.07, 0.3, 0.19), "accent": Color(0.9, 0.2, 0.2)},
-	"West Indies": {"shirt": Color(0.42, 0.06, 0.18), "trim": Color(0.9, 0.75, 0.2), "pants": Color(0.36, 0.05, 0.15), "accent": Color(0.85, 0.7, 0.2)},
-	"Afghanistan": {"shirt": Color(0.1, 0.3, 0.62), "trim": Color(0.85, 0.12, 0.14), "pants": Color(0.1, 0.28, 0.58), "accent": Color(0.85, 0.15, 0.15)},
+	"India": {"shirt": Color(0.07, 0.25, 0.66), "trim": Color(0.98, 0.52, 0.10), "pants": Color(0.06, 0.17, 0.46), "accent": Color(1.0, 0.55, 0.1), "code": "IND", "cap": Color(0.07, 0.2, 0.6)},
+	"Australia": {"shirt": Color(0.99, 0.80, 0.10), "trim": Color(0.04, 0.30, 0.14), "pants": Color(0.99, 0.80, 0.10), "accent": Color(1.0, 0.85, 0.2), "code": "AUS", "cap": Color(0.05, 0.3, 0.15)},
+	"England": {"shirt": Color(0.05, 0.10, 0.30), "trim": Color(0.78, 0.10, 0.16), "pants": Color(0.05, 0.08, 0.24), "accent": Color(0.8, 0.12, 0.16), "code": "ENG", "cap": Color(0.05, 0.09, 0.28)},
+	"Pakistan": {"shirt": Color(0.03, 0.36, 0.19), "trim": Color(0.96, 0.96, 0.96), "pants": Color(0.03, 0.30, 0.16), "accent": Color(0.9, 0.9, 0.9), "code": "PAK", "cap": Color(0.02, 0.25, 0.13)},
+	"New Zealand": {"shirt": Color(0.035, 0.035, 0.05), "trim": Color(0.80, 0.86, 0.92), "pants": Color(0.04, 0.04, 0.055), "accent": Color(0.9, 0.95, 1.0), "code": "NZL", "cap": Color(0.02, 0.02, 0.03)},
+	"South Africa": {"shirt": Color(0.05, 0.40, 0.22), "trim": Color(0.97, 0.78, 0.12), "pants": Color(0.05, 0.36, 0.2), "accent": Color(0.95, 0.8, 0.15), "code": "RSA", "cap": Color(0.04, 0.3, 0.16)},
+	"Sri Lanka": {"shirt": Color(0.08, 0.17, 0.52), "trim": Color(0.98, 0.78, 0.12), "pants": Color(0.07, 0.14, 0.44), "accent": Color(0.9, 0.15, 0.2), "code": "SL", "cap": Color(0.06, 0.12, 0.42)},
+	"Bangladesh": {"shirt": Color(0.03, 0.30, 0.17), "trim": Color(0.86, 0.12, 0.14), "pants": Color(0.03, 0.25, 0.15), "accent": Color(0.9, 0.2, 0.2), "code": "BAN", "cap": Color(0.02, 0.22, 0.12)},
+	"West Indies": {"shirt": Color(0.44, 0.05, 0.17), "trim": Color(0.96, 0.80, 0.22), "pants": Color(0.36, 0.04, 0.14), "accent": Color(0.85, 0.7, 0.2), "code": "WI", "cap": Color(0.3, 0.03, 0.12)},
+	"Afghanistan": {"shirt": Color(0.09, 0.30, 0.66), "trim": Color(0.84, 0.10, 0.13), "pants": Color(0.07, 0.22, 0.5), "accent": Color(0.85, 0.15, 0.15), "code": "AFG", "cap": Color(0.06, 0.2, 0.5)},
 }
 
 ## Fictional squads, 11 per team. role: bat | keeper | allrounder | pace | spin
@@ -202,6 +205,10 @@ var profile := {
 	"career_runs": 0,
 	"career_wickets": 0,
 	"trophies": [],
+	# the World Cup: five group matches, then the trophy
+	"wc_played": 0,
+	"wc_wins": 0,
+	"wc_champion": false,
 }
 
 var last_result := {}
@@ -212,6 +219,32 @@ func team_kit(team: String) -> Dictionary:
 	if TEAM_KITS.has(team):
 		return TEAM_KITS[team]
 	return TEAM_KITS["India"]
+
+
+## Kit for a dress style. "whites" gives the cream clothes of red-ball
+## cricket with the team's colour on collar, cuffs and crest.
+func team_kit_for(team: String, style: String) -> Dictionary:
+	var k := team_kit(team).duplicate()
+	if style == "whites":
+		var trim: Color = k.get("cap", k["shirt"])
+		var white := Color(0.95, 0.95, 0.92)
+		k["shirt"] = white
+		k["pants"] = Color(0.94, 0.94, 0.91)
+		k["trim"] = trim
+		k["sleeve"] = white
+		k["collar"] = trim
+		k["gradient"] = 0.0
+	elif style == "umpire":
+		k = {"shirt": Color(0.93, 0.94, 0.96), "trim": Color(0.04, 0.04, 0.05), "pants": Color(0.04, 0.04, 0.05), "accent": Color(0.9, 0.2, 0.2), "code": ""}
+	return k
+
+
+## The people in each country's squad have similar complexions.
+const SKIN_TONES := {
+	"India": [0, 1, 1, 3, 4, 4], "Pakistan": [1, 3, 4, 4], "Sri Lanka": [3, 4, 4], "Bangladesh": [3, 4, 4],
+	"Afghanistan": [1, 3, 3], "Australia": [2, 5, 5, 1], "England": [2, 5, 5, 1],
+	"New Zealand": [2, 5, 1, 3], "South Africa": [3, 4, 2, 1], "West Indies": [3, 4, 4],
+}
 
 
 func squad(team: String) -> Array:

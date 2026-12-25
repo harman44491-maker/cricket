@@ -67,11 +67,12 @@ const FBX_SRC := {
 	"straight": "Cricket_Batting",
 	"reverse_sweep": "Cricket_Batting",
 	"defend": "Cricket_Batting",
+	"hook": "Cricket_Batting",
 }
 ## Time in the batting clip where the bat meets the ball (measured).
 const CONTACT_T := 1.0
 ## Clips where the FBX motion is weak: the tuned game clips are used instead.
-const FBX_SKIP := []
+const FBX_SKIP := ["throw", "catch"]
 const LOOPED := ["idle", "stance", "run", "runup", "keeper_crouch", "sit"]
 
 
@@ -330,11 +331,14 @@ static func _retarget(src: Animation, skel: Skeleton3D, skel_path: String, scale
 			dst.track_set_interpolation_type(nt, src.track_get_interpolation_type(t))
 			var d0 := _rest_dir(skel, idx)
 			var own_dir: Vector3 = Vector3.UP if joint in UP_JOINTS else Vector3.DOWN
+			# the pose a zero rotation must give: the bone's own rest, no swing
+			var base_swing := Quaternion(own_dir, d0)
 			for k in src.track_get_key_count(t):
 				var q: Quaternion = src.track_get_key_value(t, k)
-				# swing the bone from its own rest direction to the game's direction
+				# swing the bone from its own rest direction to the game's direction,
+				# measured from the zero pose so an unprepared bone stays standing
 				var desired := (Basis(q) * own_dir).normalized()
-				var swing := Quaternion(desired, d0)
+				var swing := Quaternion(desired, d0) * base_swing.inverse()
 				var world_q := (b.inverse() * Basis(swing) * b).get_rotation_quaternion()
 				var local_q := rest.basis.get_rotation_quaternion() * world_q
 				dst.track_insert_key(nt, src.track_get_key_time(t, k), local_q)

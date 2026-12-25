@@ -28,10 +28,13 @@ var next_batter_index: int = 2
 var bowler_name: String = ""
 
 
-func setup(team_a: String, team_b: String, overs: int, bat_first: int = 0) -> void:
+## wickets: how many wickets end an innings. A practice session passes a high
+## number, so the batting side can bat out the overs and work on its game.
+func setup(team_a: String, team_b: String, overs: int, bat_first: int = 0, wickets: int = 10) -> void:
 	teams = [team_a, team_b]
 	overs_per_innings = overs
 	batting_first = bat_first
+	max_wickets = wickets
 	innings_limit = 4 if overs >= 90 else 2
 	powerplay_overs = 6 if overs >= 20 else (3 if overs >= 10 else 2)
 	innings.clear()
@@ -253,10 +256,22 @@ func deliver(result: Dictionary) -> Dictionary:
 		event["text"] = "Wide"
 		c["free_hit"] = false
 	elif extra == "noball":
-		c["runs"] += 1 + runs
+		# runs off the bat on a no ball are the batter's runs; the no ball
+		# itself is the one extra
+		var nb_bat: int = int(result.get("batter_runs", runs))
+		c["runs"] += 1 + nb_bat
 		c["extras"]["noball"] += 1
-		bowler["runs"] += 1 + runs
-		total = 1 + runs
+		bowler["runs"] += 1 + nb_bat
+		striker["runs"] += nb_bat
+		if nb_bat == 4:
+			striker["fours"] += 1
+			c["fours"] += 1
+			event["boundary"] = 4
+		elif nb_bat == 6:
+			striker["sixes"] += 1
+			c["sixes"] += 1
+			event["boundary"] = 6
+		total = 1 + nb_bat
 		event["runs"] = total
 		event["text"] = "No ball"
 		c["free_hit"] = true
@@ -303,6 +318,9 @@ func deliver(result: Dictionary) -> Dictionary:
 
 	# wicket handling (free hit blocks most dismissals)
 	var wicket_counts := true
+	if c["wickets"] >= wicket_limit():
+		# the innings is already over: nothing more can fall
+		wicket = false
 	if free_hit_was and wicket_type != "runout":
 		wicket = false
 		wicket_counts = false
@@ -397,6 +415,24 @@ func _swap_strike() -> void:
 func _finish_innings() -> String:
 	var c := current()
 	c["ended"] = true
+	# c["runs"] holds every ball of this innings, so the scorecard always adds
+	# up to the total: team total = batters' runs + extras
+	var batters_total := 0
+	for k in c["batting"].keys():
+		batters_total += int(c["batting"][k]["runs"])
+	var ex_total := 0
+	for k in c["extras"].keys():
+		ex_total += int(c["extras"][k])
+	# a scorecard that does not add up would be a bug, so it is reported in the
+	# debug log rather than allowed to break the innings
+	if batters_total + ex_total != int(c["runs"]):
+		print("SCORECARD MISMATCH batters=%d extras=%d total=%d" % [batters_total, ex_total, int(c["runs"])])
+	var legal_counted := 0
+	for e in c["timeline"]:
+		if str(e.get("extra", "")) not in ["wide", "noball"]:
+			legal_counted += 1
+	if legal_counted != int(c["balls"]):
+		print("BALL COUNT MISMATCH counted=%d recorded=%d" % [legal_counted, int(c["balls"])])
 	var txt := "%s %d/%d (%s ov)" % [c["batting_team"], c["runs"], c["wickets"], overs_text()]
 	if super_round == 0:
 		if innings_index + 1 >= innings_limit:

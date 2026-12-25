@@ -13,9 +13,9 @@ const GRASS_SHADER := """
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
-uniform vec3 grass_dark : source_color = vec3(0.055, 0.165, 0.062);
-uniform vec3 grass_light : source_color = vec3(0.095, 0.26, 0.095);
-uniform float stripe_width = 4.5;
+uniform vec3 grass_dark : source_color = vec3(0.11, 0.30, 0.10);
+uniform vec3 grass_light : source_color = vec3(0.17, 0.40, 0.14);
+uniform float stripe_width = 7.0;
 uniform float wetness = 0.0;
 varying vec3 world_pos;
 
@@ -42,17 +42,18 @@ float grain(vec2 p) {
 void fragment() {
 	// mowed stripes, soft edges, the way a real outfield is cut
 	float s = abs(fract(world_pos.z / stripe_width) - 0.5) * 2.0;
-	vec3 col = mix(grass_dark, grass_light, smoothstep(0.15, 0.85, s));
+	vec3 col = mix(grass_dark, grass_light, smoothstep(0.25, 0.95, s));
 	// two scales of grain keep the surface from looking flat
 	float n = grain(world_pos.xz * 1.4) * 0.6 + grain(world_pos.xz * 9.0) * 0.4;
 	col *= 0.9 + n * 0.2;
 	// the far ground is a little paler in real light
 	float dist = length(world_pos.xz);
 	col = mix(col, col * 1.1, smoothstep(30.0, 85.0, dist));
-	// worn, drier ground near the pitch
-	float near_pitch = 1.0 - smoothstep(4.0, 16.0, abs(world_pos.x));
-	near_pitch *= 1.0 - smoothstep(10.0, 26.0, abs(world_pos.z));
-	col = mix(col, col * vec3(1.06, 1.02, 0.88), near_pitch * 0.35);
+	// worn, drier ground in front of each batting crease: a soft round patch,
+	// the way bowlers' follow-through and batters' feet thin the grass out
+	float wear = 1.0 - smoothstep(1.0, 11.0, distance(world_pos.xz, vec2(0.0, 9.5)));
+	wear = max(wear, 1.0 - smoothstep(1.0, 11.0, distance(world_pos.xz, vec2(0.0, -9.5))));
+	col = mix(col, col * vec3(0.97, 0.975, 0.92), wear * 0.22);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.5, wetness);
 	SPECULAR = 0.25;
@@ -116,6 +117,9 @@ static func label3d(text: String, size: int, color: Color, parent: Node3D, pos: 
 
 
 static func build(parent: Node3D, cfg: Dictionary = {}) -> Dictionary:
+	# a fixed seed, so a ground looks the same every time it is built
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2024
 	var pitch_kind: String = cfg.get("pitch", "balanced")
 	var night: bool = String(cfg.get("time_of_day", "Day")) == "Night"
 	var evening: bool = String(cfg.get("time_of_day", "Day")) == "Evening"
@@ -330,16 +334,19 @@ static func build(parent: Node3D, cfg: Dictionary = {}) -> Dictionary:
 			mm.set_instance_transform(s, t)
 			# each tier is a little lighter, so the stand shows its steps
 			var shade := float(tier) / float(maxi(tiers - 1, 1))
-			mm.set_instance_color(s, Color(0.12, 0.13, 0.16).lerp(Color(0.27, 0.28, 0.31), shade))
-			# 3 rows of spectators per tier
+			mm.set_instance_color(s, Color(0.17, 0.18, 0.21).lerp(Color(0.35, 0.35, 0.37), shade))
+			# four rows of spectators per tier, with the rows broken up so the
+			# crowd reads as people rather than rings of seats
 			if crowd_on and seats < seat_cap:
-				for row in 3:
-					var r2 := radius - 0.55 + row * 0.42
-					for k in 3:
+				for row in 4:
+					var r2 := radius - 0.75 + row * 0.36 + rng.randf_range(-0.12, 0.12)
+					for k in 6:
 						if seats >= seat_cap:
 							break
-						var a2 := a + (k - 1) * 0.016
-						var cp := Vector3(sin(a2) * r2, y + 0.62, cos(a2) * r2)
+						if rng.randf() < 0.07:
+							continue
+						var a2 := a + (k - 2.5) * 0.0085 + rng.randf_range(-0.004, 0.004)
+						var cp := Vector3(sin(a2) * r2, y + 0.55 + rng.randf_range(-0.05, 0.08), cos(a2) * r2)
 						var face := atan2(-cp.x, -cp.z)
 						crowd_transforms.append(Transform3D(Basis(Vector3.UP, face), cp))
 						crowd_colors.append(_shirt_color(seats))
@@ -440,26 +447,38 @@ static func build(parent: Node3D, cfg: Dictionary = {}) -> Dictionary:
 	out["floodlights"] = lamps
 	out["night"] = night
 
-	# ---------- big screen ----------
-	var screen_root := Node3D.new()
-	screen_root.name = "BigScreen"
-	screen_root.position = Vector3(0, 16.0, BOUNDARY_R + 34.0)
-	screen_root.rotation_degrees = Vector3(0, 180, 0)
-	parent.add_child(screen_root)
-	var frame := mesh_instance(BoxMesh.new(), _standard(Color(0.08, 0.09, 0.11), 0.5, 0.4), screen_root, Vector3.ZERO, Vector3.ZERO, "ScreenFrame")
-	frame.mesh.size = Vector3(26.0, 13.0, 0.6)
-	# the root is turned to the ground, so the panel and the words go on its +z side
-	var panel := mesh_instance(BoxMesh.new(), _emissive(Color(0.02, 0.05, 0.1), 1.0), screen_root, Vector3(0, 0, 0.35), Vector3.ZERO, "ScreenPanel", false)
-	panel.mesh.size = Vector3(24.6, 11.6, 0.1)
-	var scr_text := label3d("MAHADEV CRICKET 3D", 120, Color(0.95, 0.95, 0.98), screen_root, Vector3(0, 2.4, 0.5), Vector3.ZERO, 0.02)
-	scr_text.name = "ScreenText"
-	var scr_score := label3d("0 / 0", 220, Color(1.0, 0.86, 0.35), screen_root, Vector3(0, -1.6, 0.5), Vector3.ZERO, 0.02)
-	scr_score.name = "ScreenScore"
-	for i in 4:
-		var leg := mesh_instance(CylinderMesh.new(), _standard(Color(0.4, 0.42, 0.45), 0.4, 0.6), screen_root, Vector3((i - 1.5) * 8.0, -8.5, 0), Vector3.ZERO, "ScreenLeg", false)
-		leg.mesh.top_radius = 0.3
-		leg.mesh.bottom_radius = 0.4
-		leg.mesh.height = 6.0
+	# ---------- big screens ----------
+	# real grounds have two screens, set square of the pitch. Both faces are lit
+	# panels, so whichever end the camera is at the screen never reads as a black
+	# slab across the view.
+	var scr_text: Label3D = null
+	var scr_score: Label3D = null
+	var screen_angles := [45.0, 225.0]
+	for si in screen_angles.size():
+		var ang_deg := float(screen_angles[si])
+		var a := deg_to_rad(ang_deg)
+		var root := Node3D.new()
+		root.name = "BigScreen%d" % si
+		root.position = Vector3(sin(a) * (BOUNDARY_R + 34.0), 12.0, cos(a) * (BOUNDARY_R + 34.0))
+		root.rotation_degrees = Vector3(0, ang_deg + 180.0, 0)
+		parent.add_child(root)
+		var frame := mesh_instance(BoxMesh.new(), _standard(Color(0.30, 0.32, 0.36), 0.5, 0.3), root, Vector3.ZERO, Vector3.ZERO, "ScreenFrame")
+		frame.mesh.size = Vector3(24.0, 12.0, 0.7)
+		for side in [1.0, -1.0]:
+			var panel := mesh_instance(BoxMesh.new(), _emissive(Color(0.16, 0.34, 0.62), 1.3), root, Vector3(0, 0, 0.40 * side), Vector3.ZERO, "ScreenPanel", false)
+			panel.mesh.size = Vector3(22.6, 10.6, 0.1)
+		if si == 0:
+			var t1 := label3d("MAHADEV CRICKET 3D", 120, Color(0.95, 0.95, 0.98), root, Vector3(0, 2.2, 0.48), Vector3.ZERO, 0.02)
+			t1.name = "ScreenText"
+			var t2 := label3d("0 / 0", 220, Color(1.0, 0.86, 0.35), root, Vector3(0, -1.6, 0.48), Vector3.ZERO, 0.02)
+			t2.name = "ScreenScore"
+			scr_text = t1
+			scr_score = t2
+		for i in 4:
+			var leg := mesh_instance(CylinderMesh.new(), _standard(Color(0.4, 0.42, 0.45), 0.4, 0.6), root, Vector3((i - 1.5) * 7.0, -8.0, 0), Vector3.ZERO, "ScreenLeg", false)
+			leg.mesh.top_radius = 0.3
+			leg.mesh.bottom_radius = 0.4
+			leg.mesh.height = 5.5
 	out["screen_text"] = scr_text
 	out["screen_score"] = scr_score
 
@@ -485,9 +504,25 @@ static func build(parent: Node3D, cfg: Dictionary = {}) -> Dictionary:
 		out["rain"] = rain
 
 	# ---------- sightscreen ----------
-	var sight := mesh_instance(BoxMesh.new(), _standard(Color(0.07, 0.11, 0.16), 0.7), parent, Vector3(0, 2.4, PITCH_HALF + 30.0), Vector3.ZERO, "Sightscreen")
-	sight.mesh.size = Vector3(11.0, 4.8, 0.35)
-	# small LED board at each end
+	# sightscreen: a dark blue panel in a pale frame on short legs, straight
+	# behind the bowler's arm at both ends
+	for zs in [PITCH_HALF + 26.0, -(PITCH_HALF + 26.0)]:
+		var sight_root := Node3D.new()
+		sight_root.name = "Sightscreen"
+		sight_root.position = Vector3(0, 0, zs)
+		sight_root.rotation_degrees = Vector3(0, 180.0 if zs > 0.0 else 0.0, 0)
+		parent.add_child(sight_root)
+		var sframe := mesh_instance(BoxMesh.new(), _standard(Color(0.10, 0.12, 0.18), 0.8), sight_root, Vector3(0, 2.9, 0.0), Vector3.ZERO, "SightFrame")
+		sframe.mesh.size = Vector3(12.4, 6.0, 0.45)
+		# a dark sighting panel on both faces, so neither end shows a pale slab
+		for side in [1.0, -1.0]:
+			var sface := mesh_instance(BoxMesh.new(), _standard(Color(0.09, 0.14, 0.26), 0.9), sight_root, Vector3(0, 2.9, 0.30 * side), Vector3.ZERO, "SightFace", false)
+			sface.mesh.size = Vector3(11.6, 5.2, 0.10)
+		for lx in [-4.6, 4.6]:
+			var leg := mesh_instance(CylinderMesh.new(), _standard(Color(0.6, 0.62, 0.66), 0.5), sight_root, Vector3(lx, 0.6, 0.0), Vector3.ZERO, "SightLeg", false)
+			leg.mesh.top_radius = 0.22
+			leg.mesh.bottom_radius = 0.26
+			leg.mesh.height = 1.4
 	return out
 
 
@@ -507,7 +542,7 @@ static func _person_multimesh(parent: Node3D, heads: bool) -> MultiMeshInstance3
 		var c := CylinderMesh.new()
 		c.top_radius = 0.17
 		c.bottom_radius = 0.2
-		c.height = 0.62
+		c.height = 0.74
 		c.radial_segments = 8
 		c.rings = 2
 		mm.mesh = c

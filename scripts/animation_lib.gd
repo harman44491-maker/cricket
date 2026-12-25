@@ -32,7 +32,7 @@ const PATHS := {
 const CLIPS := [
 	"idle", "stance", "walk", "run", "runup", "drive", "straight", "pull", "hook",
 	"cut", "sweep", "reverse_sweep", "defend", "loft", "bowl_pace", "bowl_spin",
-	"dive", "catch", "throw", "celebrate", "appeal", "signal_four", "signal_six",
+	"dive", "catch", "throw", "celebrate", "appeal", "signal_four", "signal_six", "signal_out",
 	"keeper_crouch", "clap", "sit",
 ]
 
@@ -62,14 +62,33 @@ static func _on_finished(_name: String, ap: AnimationPlayer) -> void:
 		ap.play("idle", 0.3)
 	elif cur in ["dive", "catch", "throw"]:
 		ap.play("idle", 0.3)
-	elif cur in ["signal_four", "signal_six"]:
+	elif cur in ["signal_four", "signal_six", "signal_out"]:
 		ap.play("idle", 0.3)
+
+
+## A clip must not inherit the pose of the action before it. Every synthetic
+## clip therefore starts from this neutral standing pose, and the clip's own
+## keys take over from there. Anything the clip never keys stays standing
+## instead of freezing in the last action's pose.
+static func _neutral() -> Dictionary:
+	return {
+		"hips": Vector3.ZERO, "spine": Vector3.ZERO, "chest": Vector3.ZERO,
+		"neck": Vector3.ZERO, "head": Vector3.ZERO,
+		"shoulder_R": Vector3(6, 0, 12), "shoulder_L": Vector3(6, 0, -12),
+		"elbow_R": Vector3(-12, 0, 0), "elbow_L": Vector3(-12, 0, 0),
+		"wrist_R": Vector3.ZERO, "wrist_L": Vector3.ZERO,
+		"hip_R": Vector3.ZERO, "hip_L": Vector3.ZERO,
+		"knee_R": Vector3(4, 0, 0), "knee_L": Vector3(4, 0, 0),
+		"ankle_R": Vector3.ZERO, "ankle_L": Vector3.ZERO,
+	}
 
 
 static func _clip(name: String) -> Animation:
 	var a := Animation.new()
 	a.length = 1.0
 	a.loop_mode = Animation.LOOP_LINEAR
+	# the standing base, so no joint is left behind by this clip
+	_apply(a, 0.0, _neutral())
 	match name:
 		"idle": _idle(a)
 		"stance": _stance(a)
@@ -94,6 +113,7 @@ static func _clip(name: String) -> Animation:
 		"appeal": _appeal(a)
 		"signal_four": _signal(a, 4)
 		"signal_six": _signal(a, 6)
+		"signal_out": _signal(a, 0)
 		"keeper_crouch": _keeper(a)
 		"clap": _clap(a)
 		"sit": _sit(a)
@@ -511,6 +531,17 @@ static func _appeal(a: Animation) -> void:
 
 
 static func _signal(a: Animation, runs: int) -> void:
+	if runs == 0:
+		# out: the right arm goes up with the finger, the left stays down
+		a.length = 1.6
+		a.loop_mode = Animation.LOOP_NONE
+		_apply(a, 0.0, {"shoulder_R": Vector3(10, 0, 20), "shoulder_L": Vector3(10, 0, -20)})
+		_apply(a, 0.3, {"spine": Vector3(-4, 0, 0), "shoulder_R": Vector3(172, 0, 12),
+			"elbow_R": Vector3(-8, 0, 0), "head": Vector3(-12, 0, 0)})
+		_apply(a, 1.2, {"spine": Vector3(-4, 0, 0), "shoulder_R": Vector3(176, 0, 12),
+			"elbow_R": Vector3(-4, 0, 0), "head": Vector3(-12, 0, 0)})
+		_apply(a, 1.6, {"shoulder_R": Vector3(10, 0, 20), "head": Vector3(0, 0, 0)})
+		return
 	a.length = 1.4
 	_apply(a, 0.0, {"shoulder_R": Vector3(10, 0, 20), "shoulder_L": Vector3(10, 0, -20)})
 	if runs == 4:

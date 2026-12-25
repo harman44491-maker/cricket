@@ -12,6 +12,7 @@ var root: Control
 var score_label: Label
 var overs_label: Label
 var target_label: Label
+var info_label: Label
 var tag_label: Label
 var team_label: Label
 var over_box: HBoxContainer
@@ -34,6 +35,9 @@ var summary_title: Label
 var msg_timer := 0.0
 var _batting_mode := true
 var _speed_label: Label
+var break_panel: Control
+var break_text: RichTextLabel
+var break_title: Label
 
 
 func _ready() -> void:
@@ -85,7 +89,7 @@ func _build() -> void:
 	add_child(root)
 
 	# ---- scoreboard (top-left) ----
-	var sp := _panel(Vector2(24, 20), Vector2(460, 120))
+	var sp := _panel(Vector2(24, 20), Vector2(470, 152))
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sv := VBoxContainer.new()
 	sp.add_child(sv)
@@ -104,6 +108,9 @@ func _build() -> void:
 	sh.add_child(tag_label)
 	target_label = _label("", 18, Color(0.8, 0.95, 1.0))
 	sv.add_child(target_label)
+	# required rate, par score, partnership and the bowler's figures
+	info_label = _label("", 16, Color(0.72, 0.9, 0.78))
+	sv.add_child(info_label)
 
 	# ---- over tracker (top-right) ----
 	var op := _panel(Vector2(24, 20), Vector2(360, 98), Color(0.03, 0.06, 0.12, 0.78), true)
@@ -216,6 +223,35 @@ func _build() -> void:
 
 	_build_pause()
 	_build_summary()
+	_build_break()
+
+
+## The innings break: the scorecard of the innings just finished.
+func _build_break() -> void:
+	break_panel = Control.new()
+	break_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	break_panel.visible = false
+	break_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(break_panel)
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", _style(Color(0.05, 0.08, 0.15, 0.95), Color(0.95, 0.8, 0.35, 0.7), 2, 16))
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -400
+	box.offset_right = 400
+	box.offset_top = -250
+	box.offset_bottom = 250
+	break_panel.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	box.add_child(v)
+	break_title = _label("INNINGS BREAK", 32, Color(0.95, 0.8, 0.35), true)
+	break_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(break_title)
+	break_text = RichTextLabel.new()
+	break_text.bbcode_enabled = true
+	break_text.custom_minimum_size = Vector2(760, 380)
+	break_text.add_theme_font_size_override("normal_font_size", 17)
+	v.add_child(break_text)
 
 
 func _build_pause() -> void:
@@ -312,9 +348,9 @@ func set_batting_mode(is_batting: bool) -> void:
 	_batting_mode = is_batting
 	meter_panel.visible = is_batting
 	if is_batting:
-		hint_label.text = "1 Drive   2 Straight   3 Pull   4 Cut   5 Sweep   6 Reverse Sweep   7 Defend   8 Loft   |   A/D Aim   |   Press at the right moment"
+		hint_label.text = "1 Drive  2 Straight  3 Pull  4 Cut  5 Sweep  6 Reverse  7 Defend  8 Loft  |  LMB / SPACE plays the last shot  |  A-D or the mouse aims  |  R runs  |  no shot = leave"
 	else:
-		hint_label.text = "A/D Line   W/S Length   1 Fast  2 Swing  3 Reverse Swing  4 Off Spin  5 Leg Spin  6 Googly  7 Yorker  8 Bouncer / Slower   |   SPACE Bowl / Release"
+		hint_label.text = "A/D Line   W/S Length   1-0 Bowl type   |   bowl when the marker is in the green zone / Release"
 
 
 func update_score(rules: MatchRules) -> void:
@@ -333,12 +369,9 @@ func update_score(rules: MatchRules) -> void:
 		var rr := 0.0
 		if c["balls"] > 0:
 			rr = float(c["runs"]) * 6.0 / float(c["balls"])
-		target_label.text = "Run rate %.2f   |   Extras %d" % [rr, _extras_total(c)]
+		target_label.text = "Extras %d" % _extras_total(c)
 	else:
-		if c["balls"] > 0:
-			target_label.text = "%s   |   CRR %.2f" % [tt, float(c["runs"]) * 6.0 / float(c["balls"])]
-		else:
-			target_label.text = tt
+		target_label.text = tt
 	var i := 0
 	for ch in over_box.get_children():
 		ch.queue_free()
@@ -386,6 +419,27 @@ func _extras_total(c: Dictionary) -> int:
 	return t
 
 
+## The situation line under the score: run rate, what is needed, the
+## partnership and the bowler's figures.
+func set_match_info(text: String) -> void:
+	if info_label:
+		info_label.text = text
+
+
+## The card shown between innings: the scorecard of the innings just done.
+func show_break_card(rules: MatchRules, title: String) -> void:
+	if break_panel == null:
+		return
+	break_title.text = title
+	break_text.text = scorecard_text(rules)
+	break_panel.visible = true
+
+
+func hide_break_card() -> void:
+	if break_panel:
+		break_panel.visible = false
+
+
 func set_bowling_side_names(bowler: String) -> void:
 	if bowler != "":
 		bowler_label.text = bowler
@@ -395,6 +449,20 @@ func set_bowler(name_text: String, speed_kmh: float = 0.0) -> void:
 	bowler_label.text = name_text
 	if speed_kmh > 0.0:
 		_speed_label.text = "%d km/h" % int(speed_kmh)
+
+
+## The bowler's spell so far: overs, runs, wickets.
+func set_bowler_figures(fig: String) -> void:
+	if fig == "":
+		return
+	bowler_label.text = name_text_base() + "  ·  " + fig
+
+
+## The bowler's name without the figures that may be appended to it.
+func name_text_base() -> String:
+	var t := bowler_label.text
+	var cut := t.find("  ·  ")
+	return t if cut < 0 else t.substr(0, cut)
 
 
 func set_batsmen(striker: Dictionary, non_striker: Dictionary, striker_name: String, non_striker_name: String) -> void:
@@ -453,11 +521,10 @@ func is_paused() -> bool:
 	return pause_panel.visible
 
 
-func show_summary(rules: MatchRules) -> void:
-	summary_panel.visible = true
-	summary_title.text = "MATCH SUMMARY"
+## The scorecard of every innings so far, as BBCode, shared by the innings
+## break card and the final summary.
+func scorecard_text(rules: MatchRules) -> String:
 	var s := ""
-	s += "[center][font_size=26][color=#ffd966]%s[/color][/font_size][/center]\n" % rules.result_text
 	var idx := 0
 	for inn in rules.innings:
 		s += "\n[color=#9fd4ff][b]%s  %d/%d (%d.%d ov)[/b][/color]\n" % [inn["batting_team"], inn["runs"], inn["wickets"], int(inn["balls"]) / 6, int(inn["balls"]) % 6]
@@ -474,6 +541,22 @@ func show_summary(rules: MatchRules) -> void:
 			var eco := 0.0 if bw["balls"] == 0 else float(bw["runs"]) * 6.0 / float(bw["balls"])
 			s += "  %-18s %s ov  %d runs  %d wkts  econ %.2f\n" % [bname, ov, bw["runs"], bw["wickets"], eco]
 		idx += 1
+	return s
+
+
+## Adds a line to the summary that is already on screen (the man of the match).
+func append_summary(bbcode: String) -> void:
+	if summary_text == null:
+		return
+	summary_text.text = bbcode + summary_text.text
+
+
+func show_summary(rules: MatchRules) -> void:
+	summary_panel.visible = true
+	summary_title.text = "MATCH SUMMARY"
+	var s := ""
+	s += "[center][font_size=26][color=#ffd966]%s[/color][/font_size][/center]\n" % rules.result_text
+	s += scorecard_text(rules)
 	summary_text.text = s
 
 

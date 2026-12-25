@@ -23,6 +23,10 @@ var feet: Array[int] = []
 var speed: float = 6.0
 var p_skin: Color = CharacterBuilder.M_SKIN
 var facing: Vector3 = Vector3(0, 0, -1)
+## "coloured" (limited-overs kit), "whites" (red-ball cricket) or "umpire"
+var dress_style: String = "coloured"
+## caps, hats and printed labels made by PlayerLook
+var worn: Array = []
 
 const GLB_PATH := "res://assets/players/player_cricket_anim.glb"
 const BAT_PATH := "res://assets/players/cricket_bat.glb"
@@ -32,10 +36,11 @@ const TARGET_HEIGHT := 1.85
 const BAT_LENGTH := 0.845
 
 
-func setup(p_kind: String, p_kit: Dictionary, player: Dictionary = {}, p_scale: float = 1.0, skin: Color = CharacterBuilder.M_SKIN, detail: bool = true) -> void:
+func setup(p_kind: String, p_kit: Dictionary, player: Dictionary = {}, p_scale: float = 1.0, skin: Color = CharacterBuilder.M_SKIN, detail: bool = true, style: String = "coloured") -> void:
 	kind = p_kind
 	kit = p_kit
 	player_data = player
+	dress_style = "umpire" if p_kind == "umpire" else style
 	p_skin = skin
 	name = "Player_" + str(player.get("name", p_kind)).replace(" ", "")
 	var made := _build_human(p_scale)
@@ -78,7 +83,7 @@ func _build_human(p_scale: float) -> Dictionary:
 		src_ap = old
 	if src_ap:
 		src_ap.stop()
-	var box := _mesh_bounds(body)
+	var box := _mesh_bounds(body, ["Helmet", "Pad_Left", "Pad_Right"])
 	var h: float = maxf(box.size.y, 0.01)
 	var f: float = TARGET_HEIGHT * p_scale / h
 	body.scale = Vector3.ONE * f
@@ -94,8 +99,7 @@ func _build_human(p_scale: float) -> Dictionary:
 	hand.name = "HandR"
 	skel.add_child(hand)
 	hand.bone_name = GlbAnim.BONE["wrist_R"]
-	_apply_kit(body)
-	_apply_look(body)
+	worn = PlayerLook.dress(body, skel, kind, kit, dress_style, player_data)
 	_make_bat(body, f)
 	var ap := GlbAnim.use_model_anim(self, skel, src_ap, f)
 	ap.play("stance", 0.0)
@@ -150,7 +154,50 @@ func _make_bat_track(body: Node3D, f: float) -> bool:
 	for clip in ["idle", "stance"]:
 		if bat_ap.has_animation(clip):
 			bat_ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	_fill_bat_tracks()
 	return true
+
+
+## The bat file only ships six paths. The other strokes are built from the
+## nearest one, tilted on the blade, so no shot is left with the bat frozen in
+## the hand while the body swings.
+const BAT_DERIVED := {
+	"straight": ["drive", Vector3(-10.0, 0.0, 0.0)],
+	"loft": ["drive", Vector3(-28.0, 0.0, 0.0)],
+	"hook": ["pull", Vector3(-16.0, 0.0, 0.0)],
+	"sweep": ["pull", Vector3(-52.0, 0.0, 0.0)],
+	"reverse_sweep": ["pull", Vector3(-52.0, 180.0, 0.0)],
+}
+
+
+func _fill_bat_tracks() -> void:
+	if bat_ap == null:
+		return
+	var lib := bat_ap.get_animation_library("")
+	if lib == null:
+		return
+	for clip in BAT_DERIVED:
+		if lib.has_animation(clip):
+			continue
+		var pair: Array = BAT_DERIVED[clip]
+		var base: String = pair[0]
+		if not lib.has_animation(base):
+			continue
+		var a: Animation = lib.get_animation(base).duplicate(true)
+		a.loop_mode = Animation.LOOP_NONE
+		var off := _euler_quat(pair[1])
+		for tr in a.get_track_count():
+			if a.track_get_type(tr) != Animation.TYPE_ROTATION_3D:
+				continue
+			for k in a.track_get_key_count(tr):
+				var q: Quaternion = a.track_get_key_value(tr, k)
+				a.track_set_key_value(tr, k, (q * off).normalized())
+		lib.add_animation(clip, a)
+
+
+static func _euler_quat(deg: Vector3) -> Quaternion:
+	var r := deg * (PI / 180.0)
+	return Quaternion.from_euler(Vector3(r.x, r.y, r.z))
 
 
 ## Moves the bat onto the track node (true) or into the hand (false).
@@ -209,74 +256,13 @@ func _local_bounds(model: Node3D) -> AABB:
 	return out
 
 
-## Only the batsman wears the helmet. Skin and hair get a per-player tint, so
-## the eleven players do not look the same.
-func _apply_look(body: Node3D) -> void:
-	var is_bat := kind == "batsman"
-	var h := float(abs(str(player_data.get("name", "")).hash()) % 42) / 100.0
-	for mi in body.find_children("*", "MeshInstance3D", true, false):
-		var m: MeshInstance3D = mi
-		match str(m.name):
-			"Helmet", "Pad_Left", "Pad_Right", "Gear_Gloves":
-				m.visible = is_bat
-			"Player_Body":
-				var skin_tint := Color(
-					p_skin.r / CharacterBuilder.M_SKIN.r,
-					p_skin.g / CharacterBuilder.M_SKIN.g,
-					p_skin.b / CharacterBuilder.M_SKIN.b)
-				_tint_mesh(m, skin_tint, 0.72)
-			"Player_Hair":
-				var hair := 0.78 + h * 0.6
-				_tint_mesh(m, Color(hair, hair * 0.98, hair * 0.95), 0.62)
-
-
-## Puts a colour tint over a mesh and keeps its texture.
-func _tint_mesh(m: MeshInstance3D, tint: Color, rough: float) -> void:
-	var sh: Shader = load("res://shaders/skin_tint.gdshader")
-	if sh == null:
-		return
-	var tex: Texture2D = null
-	var old = m.get_active_material(0)
-	if old is BaseMaterial3D and old.albedo_texture != null:
-		tex = old.albedo_texture
-	var sm := ShaderMaterial.new()
-	sm.shader = sh
-	if tex != null:
-		sm.set_shader_parameter("tex", tex)
-	sm.set_shader_parameter("tint", tint)
-	sm.set_shader_parameter("roughness_value", rough)
-	m.set_surface_override_material(0, sm)
-
-
-## Team colours on the imported body: shirt and pants change, skin stays.
-func _apply_kit(body: Node3D) -> void:
-	var sh: Shader = load("res://shaders/kit_tint.gdshader")
-	if sh == null:
-		return
-	for mi in body.find_children("*", "MeshInstance3D", true, false):
-		var m: MeshInstance3D = mi
-		# skin, hair, pads and shoes keep their own look; only the kit is tinted
-		if not m.name.begins_with("Kit"):
-			continue
-		var tex: Texture2D = null
-		var old = m.get_active_material(0)
-		if old is BaseMaterial3D and old.albedo_texture != null:
-			tex = old.albedo_texture
-		var sm := ShaderMaterial.new()
-		sm.shader = sh
-		if tex != null:
-			sm.set_shader_parameter("tex", tex)
-		sm.set_shader_parameter("shirt", kit.get("shirt", Color(0.12, 0.32, 0.72)))
-		sm.set_shader_parameter("pants", kit.get("pants", Color(0.1, 0.22, 0.5)))
-		sm.set_shader_parameter("trim", kit.get("trim", Color(0.98, 0.55, 0.12)))
-		m.set_surface_override_material(0, sm)
-
-
-func _mesh_bounds(n: Node) -> AABB:
+func _mesh_bounds(n: Node, skip: Array = []) -> AABB:
 	var out := AABB()
 	var first := true
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		var m: MeshInstance3D = mi
+		if str(m.name) in skip:
+			continue
 		var b: AABB = m.global_transform * m.get_aabb()
 		if first:
 			out = b

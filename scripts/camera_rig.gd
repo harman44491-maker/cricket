@@ -71,9 +71,9 @@ func _process(delta: float) -> void:
 			var bp := _ball_pos()
 			var pan := clampf(bp.x * 0.55, -7.0, 7.0)
 			var push := clampf(bp.z * 0.22, -3.0, 9.0)
-			goal_pos = Vector3(0.9, 7.4, -22.5)
-			goal_look = Vector3(0.1 + pan, 1.1, 3.0 + push)
-			goal_fov = 27.0
+			goal_pos = Vector3(2.6, 7.6, -21.5)
+			goal_look = Vector3(0.1 + pan, 1.1, 7.5 + push)
+			goal_fov = 30.0
 			goal_smooth = 0.22
 		Mode.BATTING:
 			# Batter's eye view, over the off shoulder so the pitch stays clear.

@@ -41,6 +41,14 @@ func _ready() -> void:
 			if arg.begins_with("--overs="):
 				cfg["overs"] = maxi(1, int(arg.trim_prefix("--overs=")))
 		cfg["player_bats_first"] = "--auto-bowl" not in OS.get_cmdline_user_args()
+		# --auto-diff=X : debug only, so test runs don't depend on the saved settings
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--auto-diff="):
+				GameData.settings["difficulty"] = arg.trim_prefix("--auto-diff=")
+			elif arg.begins_with("--auto-weather="):
+				cfg["weather"] = arg.trim_prefix("--auto-weather=")
+			elif arg.begins_with("--auto-mode="):
+				cfg["mode"] = arg.trim_prefix("--auto-mode=")
 		cfg["time_of_day"] = "Day"
 		start_match.call_deferred()
 
@@ -179,7 +187,7 @@ func show_home() -> void:
 	v.add_child(grid)
 	grid.add_child(_button("MATCH MODES", show_modes, 205, 48))
 	grid.add_child(_button("TEAMS", show_teams, 205, 48))
-	grid.add_child(_button("TOURNAMENT", func(): tourney_active = true; show_modes(), 205, 48))
+	grid.add_child(_button("WORLD CUP", show_tournament, 205, 48))
 	grid.add_child(_button("CAREER", show_career, 205, 48))
 	grid.add_child(_button("SETTINGS", show_settings, 205, 48))
 	grid.add_child(_button("CONTROLS", show_controls, 205, 48))
@@ -404,24 +412,97 @@ func _start_tournament() -> void:
 	show_toss()
 
 
+const WC_MATCHES := 5
+const WC_OVERS := 20
+
+
 func _on_mode_pressed(label: String, overs: int) -> void:
 	cfg["mode"] = label
 	cfg["overs"] = overs
-	if tourney_active:
-		_start_tournament()
-	elif label == "Career":
+	tourney_active = false
+	if label == "Career":
 		start_career()
 	else:
 		show_teams()
 
 
+## The World Cup: five twenty over matches against the other nations. The record
+## is kept in the save file, so a cup can be played over several sittings.
+func show_tournament() -> void:
+	var p: Dictionary = GameData.profile
+	var played := int(p.get("wc_played", 0))
+	var wins := int(p.get("wc_wins", 0))
+	var champion := bool(p.get("wc_champion", false))
+	var title := "WORLD CUP"
+	if champion:
+		title = "WORLD CUP  —  CHAMPIONS"
+	var v := _screen_box(title, "Five twenty over matches. Win four to lift the cup.")
+	var line := _label("MATCH %d OF %d     ·     WON %d     ·     LOST %d" % [
+		mini(played + 1, WC_MATCHES), WC_MATCHES, wins, maxi(played - wins, 0)], 22, Color(0.95, 0.85, 0.45), true)
+	v.add_child(line)
+	var next_opp := _next_wc_opponent(played)
+	if champion:
+		var done := _label("You have won the World Cup with %s. Start a new cup to play again." % String(cfg["player_team"]), 18, Color(0.75, 0.95, 0.75))
+		v.add_child(done)
+	elif played >= WC_MATCHES:
+		var lost := _label("The cup is over: %d wins from %d matches. Start a new cup to try again." % [wins, WC_MATCHES], 18, Color(1.0, 0.8, 0.7))
+		v.add_child(lost)
+	else:
+		var nxt := _label("NEXT MATCH:  %s  v  %s" % [String(cfg["player_team"]), next_opp], 20, Color(0.85, 0.92, 1.0))
+		v.add_child(nxt)
+		v.add_child(_button("PLAY MATCH  vs  " + next_opp, func(): _start_world_cup(next_opp), 420, 52, true))
+	v.add_child(_button("START A NEW CUP", func(): _reset_world_cup(), 420, 44))
+	v.add_child(_button("BACK", show_home, 420, 44))
+
+
+func _next_wc_opponent(played: int) -> String:
+	var order: Array = []
+	for t in GameData.TEAM_ORDER:
+		if String(t) != String(cfg["player_team"]):
+			order.append(String(t))
+	if order.is_empty():
+		return String(cfg["player_team"])
+	return String(order[played % order.size()])
+
+
+func _reset_world_cup() -> void:
+	GameData.profile["wc_played"] = 0
+	GameData.profile["wc_wins"] = 0
+	GameData.profile["wc_champion"] = false
+	SaveSystem.save_game()
+	show_tournament()
+
+
+func _start_world_cup(opp: String) -> void:
+	tourney_active = false
+	cfg["mode"] = "World Cup"
+	cfg["overs"] = WC_OVERS
+	cfg["opp_team"] = opp
+	show_toss()
+
+
 func _on_your_team(team: String) -> void:
 	cfg["player_team"] = team
+	# a team cannot play itself: the opponent moves out of the way
+	if String(cfg["opp_team"]) == team:
+		cfg["opp_team"] = _another_team(team, String(cfg["opp_team"]))
 	show_teams()
+
+
+## A team that is not `avoid`, preferring `was`.
+func _another_team(avoid: String, was: String = "") -> String:
+	if was != "" and was != avoid:
+		return was
+	for t in GameData.TEAM_ORDER:
+		if String(t) != avoid:
+			return String(t)
+	return avoid
 
 
 func _on_opp_team(team: String) -> void:
 	cfg["opp_team"] = team
+	if String(cfg["player_team"]) == team:
+		cfg["player_team"] = _another_team(team, String(cfg["player_team"]))
 	show_teams()
 
 

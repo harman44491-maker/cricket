@@ -58,7 +58,7 @@ func _init() -> void:
 
 	_check(FieldingAI.runout_chance(0.4, 30.0, 0.7) == 0.0, "a throw wide of the stumps cannot run a batter out")
 	_check(FieldingAI.runout_chance(0.9, 30.0, 0.7) > 0.0, "a throw on the stumps can run a batter out")
-	_check(FieldingAI.runout_chance(0.9, 45.0, 0.7) > FieldingAI.runout_chance(0.9, 15.0, 0.7), "a longer throw has a better run-out chance")
+	_check(FieldingAI.runout_chance(0.9, 15.0, 0.7) > FieldingAI.runout_chance(0.9, 45.0, 0.7), "a long throw is a harder run-out than a close one")
 	_check(FieldingAI.runout_chance(1.0, 80.0, 1.0) <= 0.45, "run-out chance stays capped")
 
 	var short_t := FieldingAI.throw_duration(5.0)

@@ -6,3 +6,6 @@
 # OS
 .DS_Store
 Thumbs.db
+
+# local tool binaries (not source)
+tools/Godot_v4.8*
