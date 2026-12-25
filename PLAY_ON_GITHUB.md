@@ -105,3 +105,7 @@ Files yahan saved hain:
 - `REPORT_HINGLISH.md`, `export_presets.cfg`, CI workflow
 
 Total code change: **~2000 lines**, assets (156 MB) waise hi hain jo pehle se repo me the.
+
+---
+
+_CI note: har push par web + linux build banti hai; main branch par web build GitHub Pages par deploy hoti hai._
