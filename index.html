@@ -402,7 +402,24 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
 .player-photo-upload .text-btn:disabled{opacity:.35;cursor:not-allowed}
 </style>
 <style>.player-cell{display:flex;align-items:center;gap:10px;min-width:170px}.player-cell .player-identity-badge{flex:0 0 auto}.player-cell .photo-avatar{width:42px;height:42px;border-radius:50%}.record-player{display:flex;align-items:center;gap:9px;min-width:150px}.record-player .player-identity-badge{flex:0 0 auto}.record-player .photo-avatar{width:34px;height:34px;border-radius:50%}.match-table td{vertical-align:middle}</style>
-</head>
+<style>
+.native-player-select-hidden{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;clip-path:inset(50%)!important}
+.player-photo-select{position:relative;width:100%;min-width:220px}
+.player-photo-select-trigger{width:100%;min-height:48px;display:flex;align-items:center;gap:10px;padding:6px 12px;border:1px solid #d8c8b7;border-radius:10px;background:#fffaf2;color:#382925;text-align:left;cursor:pointer}
+.player-photo-select-trigger .player-avatar{width:34px;height:34px;flex:0 0 34px;border-radius:50%}
+.player-photo-select-trigger .country-flag{display:none}
+.player-photo-option-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.player-photo-option-copy strong{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-photo-option-copy small{font-size:10px;color:#806e5e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-photo-select-chevron{margin-left:auto;color:#806e5e}
+.player-photo-select-menu{display:none;position:absolute;z-index:80;top:calc(100% + 5px);left:0;right:0;max-height:300px;overflow:auto;padding:5px;background:#fffaf2;border:1px solid #d8c8b7;border-radius:12px;box-shadow:0 14px 30px rgba(45,29,20,.18)}
+.player-photo-select-menu.open{display:block}
+.player-photo-select-option{width:100%;display:flex;align-items:center;gap:10px;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:#382925;text-align:left;cursor:pointer}
+.player-photo-select-option:hover{background:#f1e5d5}
+.player-photo-select-option .player-avatar{width:38px;height:38px;flex:0 0 38px;border-radius:50%}
+.player-photo-select-option .country-flag{display:none}
+.player-photo-select-option .player-photo{object-position:center 24%}
+</style></head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
@@ -580,10 +597,16 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
   async function readPlayerPhoto(key){if(!key)return null;const db=await photoDB();return new Promise((resolve,reject)=>{const req=db.transaction('photos','readonly').objectStore('photos').get(key);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});}
   function showPhoto(name,url){if(!url)return;playerPhotoCache.set(name,url);document.querySelectorAll('img[data-player-photo]').forEach(el=>{if(el.dataset.photoName===name&&el.dataset.photoLoaded!=='1'){el.src=url;el.classList.add('loaded');el.dataset.photoLoaded='1';}});}
   async function remotePlayerPhoto(name,team=''){
-    const wiki='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrsearch='+encodeURIComponent('intitle:"'+name+'" cricketer')+'&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=420';
-    try{const r=await fetch(wiki);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];const exact=pages.find(x=>x.thumbnail?.source&&x.title.toLowerCase()===name.toLowerCase())||pages.find(x=>x.thumbnail?.source&&x.title.toLowerCase().includes(name.toLowerCase()));const url=exact?.thumbnail?.source;if(url&&url.startsWith('https://upload.wikimedia.org/'))return url;}}catch(e){}
-    const commons='https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch='+encodeURIComponent('"'+name+'" cricketer')+'&prop=imageinfo&iiprop=url&iiurlwidth=420';
-    try{const r=await fetch(commons);if(r.ok){const j=await r.json(),pages=j.query?.pages||[],terms=name.toLowerCase().split(' ').filter(Boolean);const exact=pages.find(x=>{const t=(x.title||'').toLowerCase();return terms.every(w=>t.includes(w))&&x.imageinfo?.[0]?.thumburl;});const url=exact?.imageinfo?.[0]?.thumburl;if(url&&url.startsWith('https://upload.wikimedia.org/'))return url;}}catch(e){}return '';
+    const clean=name.trim(),normal=s=>String(s||'').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]/g,'').replace(/\\s+/g,' ').trim(),wanted=normal(clean);
+    const usable=url=>typeof url==='string'&&url.startsWith('https://upload.wikimedia.org/');
+    const exactTitle=title=>{const t=normal(title);return t===wanted||t.startsWith(wanted+' ')||t.startsWith(wanted+'(');};
+    const summary='https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(clean.replace(/ /g,'_'));
+    try{const r=await fetch(summary,{headers:{'Accept':'application/json'}});if(r.ok){const j=await r.json(),url=j.thumbnail?.source;if(exactTitle(j.title)&&usable(url))return url;}}catch(e){}
+    const wiki='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrsearch='+encodeURIComponent('"'+clean+'" cricket')+'&gsrnamespace=0&gsrlimit=12&prop=pageimages&piprop=thumbnail&pithumbsize=420';
+    try{const r=await fetch(wiki);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];const exact=pages.find(x=>x.thumbnail?.source&&exactTitle(x.title));const url=exact?.thumbnail?.source;if(usable(url))return url;}}catch(e){}
+    const commons='https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=50&gsrsearch='+encodeURIComponent(clean+' cricket portrait')+'&prop=imageinfo&iiprop=url&iiurlwidth=420';
+    try{const r=await fetch(commons);if(r.ok){const j=await r.json(),pages=j.query?.pages||[],parts=wanted.split(' ').filter(Boolean);const ranked=pages.map(x=>{const title=normal((x.title||'').replace(/^file:/i,''));const all=parts.every(w=>title.includes(w));const url=x.imageinfo?.[0]?.thumburl;return {all,url,title};}).filter(x=>x.all&&usable(x.url));if(ranked.length)return ranked[0].url;}}catch(e){}
+    return '';
   }
   async function hydrateOnePhoto(img){const name=img.dataset.photoName,key=img.dataset.photoKey,team=img.dataset.photoTeam||'';if(!name||img.dataset.photoLoaded==='1')return;try{if(key){const blob=await readPlayerPhoto(key);if(blob){const url=URL.createObjectURL(blob);img.src=url;img.classList.add('loaded');img.dataset.photoLoaded='1';return;}}if(playerPhotoCache.has(name)){const url=playerPhotoCache.get(name);if(url){img.src=url;img.classList.add('loaded');img.dataset.photoLoaded='1';return;}playerPhotoCache.delete(name);}if(playerPhotoPending.has(name))return;playerPhotoPending.add(name);const url=await remotePlayerPhoto(name,team);playerPhotoCache.set(name,url||'');if(url)showPhoto(name,url);else playerPhotoFailures.add(name);}catch(e){playerPhotoFailures.add(name);}finally{playerPhotoPending.delete(name);img.dataset.photoRequested='';}}
   async function hydratePlayerPhotos(root=document){const imgs=[...root.querySelectorAll('img[data-player-photo]')];let cursor=0;const workers=Array.from({length:3},async()=>{while(cursor<imgs.length){const img=imgs[cursor++];await hydrateOnePhoto(img);}});await Promise.all(workers);}
@@ -659,7 +682,25 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
     '<section class="panel"><div class="panel-head"><div class="panel-title">RECENT COACHING LOG</div><span class="status-badge">'+(state.trainingLog||[]).length+' SESSIONS</span></div>'+((state.trainingLog||[]).slice(0,8).map(x=>'<div class="activity-row"><div class="activity-icon">✓</div><div><strong>'+esc(x.player)+'</strong><small>'+esc(x.focus)+' · '+esc(x.date)+'</small></div><span class="table-sub">+'+x.gain+'</span></div>').join('')||'<div class="empty-state">No training sessions yet. Choose a player and run a session.</div>')+'</section></div>';
     $('[data-training]').forEach(b=>b.onclick=()=>{let p=player($('#trainingPlayer').value);if(!p)return;let f=b.dataset.training,field=f==='fitness'?'fitness':f;let gain=1+(hash(p.id+Date.now())%3);if(f==='fitness'){p.fitness=Math.min(100,p.fitness+gain+2);}else{p[field]=Math.min(100,p[field]+gain);p.fitness=Math.max(35,p.fitness-(f==='fielding'?2:4));}state.trainingLog=state.trainingLog||[];state.trainingLog.unshift({player:p.name,focus:f.toUpperCase(),gain,date:new Date().toLocaleDateString('en-IN')});state.trainingLog=state.trainingLog.slice(0,30);save(true);toast(p.name+' completed '+f+' training.');renderTraining();});}
 
-  function render(){updateSide();({overview:renderOverview,squad:renderSquad,players:renderPlayers,editor:renderEditor,team:renderTeam,fixtures:renderFixtures,settings:renderSettings,match:renderMatch,stats:renderStats,rankings:renderRankings,training:renderTraining}[currentView]||renderOverview)();applyCountryFlags();hydratePlayerPhotos($('#viewRoot'));}
+  function enhancePlayerPhotoSelects(root=document){
+    root.querySelectorAll('select').forEach(sel=>{
+      if(sel.dataset.photoSelectBound==='1')return;
+      const options=[...sel.options].map(o=>({value:o.value,label:o.textContent.trim(),p:player(o.value)})).filter(o=>o.p);
+      if(!options.length)return;
+      sel.dataset.photoSelectBound='1';
+      const wrap=document.createElement('div');wrap.className='player-photo-select';
+      const trigger=document.createElement('button');trigger.type='button';trigger.className='player-photo-select-trigger';
+      const menu=document.createElement('div');menu.className='player-photo-select-menu';
+      menu.innerHTML=options.map(o=>'<button type="button" class="player-photo-select-option" data-player-choice="'+esc(o.value)+'">'+playerBadge(o.p)+'<span class="player-photo-option-copy"><strong>'+esc(o.p.name)+'</strong><small>'+countryTag(o.p.team)+' · '+esc(o.p.role)+'</small></span></button>').join('');
+      const update=()=>{const p=player(sel.value);trigger.innerHTML=p?playerBadge(p)+'<span class="player-photo-option-copy"><strong>'+esc(p.name)+'</strong><small>'+countryTag(p.team)+' · '+esc(p.role)+'</small></span><span class="player-photo-select-chevron">▾</span>':'<span>Select player</span><span class="player-photo-select-chevron">▾</span>';};
+      update();sel.insertAdjacentElement('afterend',wrap);wrap.append(trigger,menu);sel.classList.add('native-player-select-hidden');
+      trigger.addEventListener('click',()=>{const open=menu.classList.contains('open');document.querySelectorAll('.player-photo-select-menu.open').forEach(x=>x.classList.remove('open'));if(!open)menu.classList.add('open');});
+      menu.querySelectorAll('[data-player-choice]').forEach(b=>b.addEventListener('click',()=>{sel.value=b.dataset.playerChoice;sel.dispatchEvent(new Event('change',{bubbles:true}));menu.classList.remove('open');update();}));
+      sel.addEventListener('change',update);
+    });
+  }
+  if(!document.documentElement.dataset.playerPhotoSelectOutside){document.addEventListener('click',e=>{if(!e.target.closest('.player-photo-select'))document.querySelectorAll('.player-photo-select-menu.open').forEach(x=>x.classList.remove('open'));});document.documentElement.dataset.playerPhotoSelectOutside='1';}
+  function render(){updateSide();({overview:renderOverview,squad:renderSquad,players:renderPlayers,editor:renderEditor,team:renderTeam,fixtures:renderFixtures,settings:renderSettings,match:renderMatch,stats:renderStats,rankings:renderRankings,training:renderTraining}[currentView]||renderOverview)();applyCountryFlags();enhancePlayerPhotoSelects($('#viewRoot'));hydratePlayerPhotos($('#viewRoot'));}
   function updateSide(){let d=teamDef(state.team);$('#clubNameSide').innerHTML=countryTag(state.team);$('#clubCrest').innerHTML=countryFlag(state.team);$('#clubCrest').style.background='transparent';$('#managerNameSide').textContent=state.manager;$('#managerTop').textContent=cap(state.manager)||'CM';$('#seasonLabel').textContent='Season '+state.season;$('#careerLabel').textContent=state.careerName;}
   function createNewPlayer(){let id='CUSTOM-'+Date.now().toString(36).toUpperCase();let p={id,name:'New Player',team:state.team,age:22,role:'Batter',batting:60,bowling:20,fielding:65,fitness:90,form:70,potential:80,battingHand:'Right',bowlingStyle:'Occasional',shirtNo:99,custom:true};state.players.push(p);state.editorId=id;save(true);setView('editor');toast('New player record created.');}
   function openPlayerModal(id){let p=player(id);if(!p)return;let d=teamDef(p.team);showModal(`<div class="modal-head"><div><div class="eyebrow">PLAYER PROFILE · ${countryFlag(p.team)} ${esc(p.team)}</div><h2>${esc(p.name)}</h2><p>${esc(p.role)} · ${p.age} years · ${p.battingHand}-hand batter</p></div><button class="modal-close" data-close>×</button></div><div class="grid" style="grid-template-columns:repeat(3,1fr)">${[['BATTING',p.batting],['BOWLING',p.bowling],['FIELDING',p.fielding],['FITNESS',p.fitness],['FORM',p.form],['POTENTIAL',p.potential]].map(x=>`<div class="stat-card"><div class="stat-label">${x[0]}</div><div class="stat-value">${x[1]}</div></div>`).join('')}</div><div class="callout mt-16">Bowling style: ${esc(p.bowlingStyle)} · Shirt number: ${p.shirtNo}</div><div class="form-actions"><button class="btn primary" id="modalEdit">EDIT PLAYER</button></div>`);$('[data-close]').onclick=closeModal;$('#modalEdit').onclick=()=>{closeModal();state.editorId=id;setView('editor');};}
