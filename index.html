@@ -584,18 +584,28 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
   const photoIdentity=(name,team)=>String(team||'')+'|'+String(name||'');
   function applyPhotoToImage(img,url){if(!img||!url)return;img.onload=()=>{if(img.naturalWidth>0){img.classList.add('loaded');img.dataset.photoLoaded='1';img.dataset.photoError='';}};img.onerror=()=>{img.classList.remove('loaded');img.dataset.photoLoaded='';img.dataset.photoError='1';};img.dataset.photoError='';img.src=url;if(img.complete&&img.naturalWidth>0){img.classList.add('loaded');img.dataset.photoLoaded='1';}}
   function showPhoto(name,team,url){if(!url)return;playerPhotoCache.set(photoIdentity(name,team),url);document.querySelectorAll('img[data-player-photo]').forEach(el=>{if(el.dataset.photoName===name&&el.dataset.photoTeam===team)applyPhotoToImage(el,url);});}
+  function retryFailedPlayerPhotos(root=document){root.querySelectorAll('img[data-player-photo][data-photo-error="1"]').forEach(img=>{img.dataset.photoError='';img.dataset.photoLoaded='';});}
   function imageLoads(url){return new Promise(resolve=>{const probe=new Image();probe.onload=()=>resolve(probe.naturalWidth>0);probe.onerror=()=>resolve(false);probe.src=url;});}
   const normalPhotoName=s=>String(s||'').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
   async function loadWikidataPhotoMap(){
     if(!wikidataPhotoPromise)wikidataPhotoPromise=(async()=>{
-      const names=[...new Set(Object.values(REAL_ROSTERS).flat())];
-      const values=names.map(n=>'"'+n.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"@en').join(' ');
-      const query='SELECT ?playerName ?image WHERE { VALUES ?playerName { '+values+' } ?item rdfs:label ?playerName; wdt:P18 ?image. }';
-      const url='https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(query);
-      const response=await fetch(url,{headers:{'Accept':'application/sparql-results+json'}});
-      if(!response.ok)throw new Error('Wikidata image lookup unavailable');
-      const data=await response.json(),map=new Map();
-      for(const row of data.results?.bindings||[]){const name=row.playerName?.value,image=row.image?.value;if(name&&image&&!map.has(name))map.set(name,image.replace(/^http:/,'https:'));}
+      const names=[...new Set(Object.values(REAL_ROSTERS).flat())],map=new Map(),batchSize=15;
+      const batches=Array.from({length:Math.ceil(names.length/batchSize)},(_,i)=>names.slice(i*batchSize,(i+1)*batchSize));
+      for(let start=0;start<batches.length;start+=3){
+        const group=batches.slice(start,start+3);
+        const results=await Promise.all(group.map(async batch=>{
+          const values=batch.map(n=>'"'+n.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"@en').join(' ');
+          const query='SELECT ?playerName ?image WHERE { VALUES ?playerName { '+values+' } ?item rdfs:label ?playerName; wdt:P18 ?image. }';
+          const url='https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(query);
+          try{
+            const response=await fetch(url,{headers:{'Accept':'application/sparql-results+json'},signal:AbortSignal.timeout(12000)});
+            if(!response.ok)return [];
+            const data=await response.json();
+            return data.results?.bindings||[];
+          }catch(e){return [];}
+        }));
+        for(const rows of results)for(const row of rows){const name=row.playerName?.value,image=row.image?.value;if(name&&image&&!map.has(name))map.set(name,image.replace(/^http:/,'https:'));}
+      }
       return map;
     })();
     return wikidataPhotoPromise;
