@@ -596,21 +596,36 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
   function photoDB(){if(!('indexedDB'in window))return Promise.reject(new Error('Image storage unavailable'));if(!photoDbPromise)photoDbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open('MahadevCricketPhotos',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('photos'))req.result.createObjectStore('photos');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});return photoDbPromise;}
   async function storePlayerPhoto(key,blob){const db=await photoDB();return new Promise((resolve,reject)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(blob,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
   async function readPlayerPhoto(key){if(!key)return null;const db=await photoDB();return new Promise((resolve,reject)=>{const req=db.transaction('photos','readonly').objectStore('photos').get(key);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});}
-  function showPhoto(name,url){if(!url)return;playerPhotoCache.set(name,url);document.querySelectorAll('img[data-player-photo]').forEach(el=>{if(el.dataset.photoName===name&&el.dataset.photoLoaded!=='1'){el.src=url;el.classList.add('loaded');el.dataset.photoLoaded='1';}});}
-  async function remotePlayerPhoto(name,team=''){
-    const clean=name.trim(),normal=s=>String(s||'').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]/g,'').replace(/\\s+/g,' ').trim(),wanted=normal(clean);
+  const photoIdentity=(name,team)=>String(team||'')+'|'+String(name||'');
+  function applyPhotoToImage(img,url){if(!img||!url)return;img.onload=()=>{if(img.naturalWidth>0){img.classList.add('loaded');img.dataset.photoLoaded='1';img.dataset.photoError='';}};img.onerror=()=>{img.classList.remove('loaded');img.dataset.photoLoaded='';img.dataset.photoError='1';};img.dataset.photoError='';img.src=url;if(img.complete&&img.naturalWidth>0){img.classList.add('loaded');img.dataset.photoLoaded='1';}}
+  function showPhoto(name,team,url){if(!url)return;playerPhotoCache.set(photoIdentity(name,team),url);document.querySelectorAll('img[data-player-photo]').forEach(el=>{if(el.dataset.photoName===name&&el.dataset.photoTeam===team)applyPhotoToImage(el,url);});}
+  function imageLoads(url){return new Promise(resolve=>{const probe=new Image();probe.onload=()=>resolve(probe.naturalWidth>0);probe.onerror=()=>resolve(false);probe.src=url;});}
+  async function remotePlayerPhotos(name,team=''){
+    const clean=name.trim(),normal=s=>String(s||'').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim(),wanted=normal(clean),parts=wanted.split(' ').filter(Boolean),urls=[];
     const usable=url=>typeof url==='string'&&url.startsWith('https://upload.wikimedia.org/');
-    const exactTitle=title=>{const t=normal(title);return t===wanted||t.startsWith(wanted+' ')||t.startsWith(wanted+'(');};
-    const summary='https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(clean.replace(/ /g,'_'));
-    try{const r=await fetch(summary,{headers:{'Accept':'application/json'}});if(r.ok){const j=await r.json(),url=j.thumbnail?.source;if(exactTitle(j.title)&&usable(url))return url;}}catch(e){}
-    const wiki='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrsearch='+encodeURIComponent('"'+clean+'" cricket')+'&gsrnamespace=0&gsrlimit=12&prop=pageimages&piprop=thumbnail&pithumbsize=420';
-    try{const r=await fetch(wiki);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];const exact=pages.find(x=>x.thumbnail?.source&&exactTitle(x.title));const url=exact?.thumbnail?.source;if(usable(url))return url;}}catch(e){}
-    const commons='https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=50&gsrsearch='+encodeURIComponent(clean+' cricket portrait')+'&prop=imageinfo&iiprop=url&iiurlwidth=420';
-    try{const r=await fetch(commons);if(r.ok){const j=await r.json(),pages=j.query?.pages||[],parts=wanted.split(' ').filter(Boolean);const ranked=pages.map(x=>{const title=normal((x.title||'').replace(/^file:/i,''));const all=parts.every(w=>title.includes(w));const url=x.imageinfo?.[0]?.thumburl;return {all,url,title};}).filter(x=>x.all&&usable(x.url));if(ranked.length)return ranked[0].url;}}catch(e){}
-    return '';
+    const add=url=>{if(usable(url)&&!urls.includes(url))urls.push(url);};
+    const titleMatch=title=>{const t=normal(title);return t===wanted||t.startsWith(wanted+' ')||t.startsWith(wanted+'(')||parts.every(w=>t.includes(w));};
+    try{const r=await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(clean.replace(/ /g,'_')),{headers:{'Accept':'application/json'}});if(r.ok){const j=await r.json();if(titleMatch(j.title))add(j.thumbnail?.source);}}catch(e){}
+    for(const query of [clean+' cricketer',clean+' cricket player']){try{const u='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrsearch='+encodeURIComponent(query)+'&gsrnamespace=0&gsrlimit=20&prop=pageimages&piprop=thumbnail&pithumbsize=500';const r=await fetch(u);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];pages.filter(x=>x.thumbnail?.source&&titleMatch(x.title)).forEach(x=>add(x.thumbnail.source));}}catch(e){}}
+    try{const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=60&gsrsearch='+encodeURIComponent(clean+' cricketer portrait')+'&prop=imageinfo&iiprop=url&iiurlwidth=500';const r=await fetch(u);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];const ranked=pages.map(x=>{const title=normal((x.title||'').replace(/^file:/i,'')),matched=parts.filter(w=>title.includes(w)).length,url=x.imageinfo?.[0]?.thumburl;return {matched,url};}).filter(x=>x.url&&usable(x.url)&&x.matched>=Math.max(1,parts.length-1)).sort((a,b)=>b.matched-a.matched);ranked.forEach(x=>add(x.url));}}catch(e){}
+    return urls;
   }
-  async function hydrateOnePhoto(img){const name=img.dataset.photoName,key=img.dataset.photoKey,team=img.dataset.photoTeam||'';if(!name||img.dataset.photoLoaded==='1')return;try{if(key){const blob=await readPlayerPhoto(key);if(blob){const url=URL.createObjectURL(blob);img.src=url;img.classList.add('loaded');img.dataset.photoLoaded='1';return;}}if(playerPhotoCache.has(name)){const url=playerPhotoCache.get(name);if(url){img.src=url;img.classList.add('loaded');img.dataset.photoLoaded='1';return;}playerPhotoCache.delete(name);}if(playerPhotoPending.has(name))return;playerPhotoPending.add(name);const url=await remotePlayerPhoto(name,team);playerPhotoCache.set(name,url||'');if(url)showPhoto(name,url);else playerPhotoFailures.add(name);}catch(e){playerPhotoFailures.add(name);}finally{playerPhotoPending.delete(name);img.dataset.photoRequested='';}}
-  async function hydratePlayerPhotos(root=document){const imgs=[...root.querySelectorAll('img[data-player-photo]')];let cursor=0;const workers=Array.from({length:3},async()=>{while(cursor<imgs.length){const img=imgs[cursor++];await hydrateOnePhoto(img);}});await Promise.all(workers);}
+  async function hydrateOnePhoto(img){
+    const name=img.dataset.photoName,key=img.dataset.photoKey,team=img.dataset.photoTeam||'',identity=photoIdentity(name,team);
+    if(!name||img.dataset.photoLoaded==='1')return;
+    try{
+      if(key){const blob=await readPlayerPhoto(key);if(blob){const url=URL.createObjectURL(blob);applyPhotoToImage(img,url);return;}}
+      const cached=playerPhotoCache.get(identity);if(cached){applyPhotoToImage(img,cached);return;}
+      if(playerPhotoPending.has(identity))return;
+      playerPhotoPending.add(identity);
+      const candidates=await remotePlayerPhotos(name,team);
+      let working='';
+      for(const url of candidates){if(await imageLoads(url)){working=url;break;}}
+      if(working)showPhoto(name,team,working);else playerPhotoFailures.add(identity);
+    }catch(e){playerPhotoFailures.add(identity);}
+    finally{playerPhotoPending.delete(identity);}
+  }
+  async function hydratePlayerPhotos(root=document){const imgs=[...root.querySelectorAll('img[data-player-photo]')];let cursor=0;const workers=Array.from({length:4},async()=>{while(cursor<imgs.length){const img=imgs[cursor++];await hydrateOnePhoto(img);}});await Promise.all(workers);}
 
   const playerRow=(p,actions=true)=>`<tr><td><div class="player-cell">${playerBadge(p)}<div><strong>${esc(p.name)}</strong><small><span class="nationality-label">${countryTag(p.team)}</span> · #${p.shirtNo||'—'}</small></div></div></td><td><span class="role-badge ${p.role==='Pace bowler'||p.role==='Spin bowler'?'pace':p.role==='All-rounder'?'allrounder':''}">${esc(ROLE_CODES[p.role]||'BAT')}</span></td><td>${p.age}</td><td><div class="rating-bar"><b>${p.batting}</b><span class="rating-track"><i style="width:${p.batting}%"></i></span></div></td><td><div class="rating-bar"><b>${p.bowling}</b><span class="rating-track"><i style="width:${p.bowling}%"></i></span></div></td><td><div class="rating-bar"><b>${p.fielding}</b><span class="rating-track"><i style="width:${p.fielding}%"></i></span></div></td><td>${p.fitness}%</td><td>${actions?`<div class="table-actions"><button class="text-btn" data-edit="${p.id}">EDIT</button><button class="text-btn" data-profile="${p.id}">VIEW</button></div>`:`—`}</td></tr>`;
   function renderOverview(){let team=teamDef(state.team),players=roster(),eleven=xi(),avg=eleven.length?Math.round(eleven.reduce((a,p)=>a+p.batting+p.bowling+p.fielding,0)/(eleven.length*3)):0,readiness=eleven.length?Math.round(eleven.reduce((a,p)=>a+p.fitness,0)/eleven.length):0;let top=[...players].sort((a,b)=>b.batting+b.bowling-a.batting-a.bowling).slice(0,3);let upcoming=state.opponent===state.team?'Australia':state.opponent;
