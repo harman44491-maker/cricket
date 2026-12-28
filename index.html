@@ -586,14 +586,27 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
   function showPhoto(name,team,url){if(!url)return;playerPhotoCache.set(photoIdentity(name,team),url);document.querySelectorAll('img[data-player-photo]').forEach(el=>{if(el.dataset.photoName===name&&el.dataset.photoTeam===team)applyPhotoToImage(el,url);});}
   function retryFailedPlayerPhotos(root=document){root.querySelectorAll('img[data-player-photo][data-photo-error="1"]').forEach(img=>{img.dataset.photoError='';img.dataset.photoLoaded='';});}
   function imageLoads(url){return new Promise(resolve=>{const probe=new Image();probe.onload=()=>resolve(probe.naturalWidth>0);probe.onerror=()=>resolve(false);probe.src=url;});}
+  async function photoJson(url){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+    try{const r=await fetch(url,{signal:controller.signal,headers:{'Accept':'application/json'}});if(!r.ok)return null;return await r.json();}catch(e){return null;}finally{clearTimeout(timer);}
+  }
   async function remotePlayerPhotos(name,team=''){
-    const clean=name.trim(),normal=s=>String(s||'').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim(),wanted=normal(clean),parts=wanted.split(' ').filter(Boolean),urls=[];
-    const usable=url=>typeof url==='string'&&url.startsWith('https://upload.wikimedia.org/');
+    const clean=String(name||'').trim(),normal=s=>String(s||'').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim(),wanted=normal(clean),parts=wanted.split(' ').filter(Boolean),surname=parts[parts.length-1],urls=[];
+    if(!clean||!surname)return urls;
+    const usable=url=>typeof url==='string'&&/^https:\/\/upload\.wikimedia\.org\//i.test(url);
     const add=url=>{if(usable(url)&&!urls.includes(url))urls.push(url);};
-    const titleMatch=title=>{const t=normal(title);return t===wanted||t.startsWith(wanted+' ')||t.startsWith(wanted+'(')||parts.every(w=>t.includes(w));};
-    try{const r=await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(clean.replace(/ /g,'_')),{headers:{'Accept':'application/json'}});if(r.ok){const j=await r.json();if(titleMatch(j.title))add(j.thumbnail?.source);}}catch(e){}
-    for(const query of [clean+' '+team+' cricketer',clean+' '+team+' cricket player']){try{const u='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrsearch='+encodeURIComponent(query)+'&gsrnamespace=0&gsrlimit=20&prop=pageimages&piprop=thumbnail&pithumbsize=500';const r=await fetch(u);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];pages.filter(x=>x.thumbnail?.source&&titleMatch(x.title)).forEach(x=>add(x.thumbnail.source));}}catch(e){}}
-    try{const u='https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=60&gsrsearch='+encodeURIComponent(clean+' '+team+' cricketer portrait')+'&prop=imageinfo&iiprop=url&iiurlwidth=500';const r=await fetch(u);if(r.ok){const j=await r.json(),pages=j.query?.pages||[];const ranked=pages.map(x=>{const title=normal((x.title||'').replace(/^file:/i,'')),matched=parts.filter(w=>title.includes(w)).length,url=x.imageinfo?.[0]?.thumburl;return {matched,url};}).filter(x=>x.url&&usable(x.url)&&x.matched===parts.length).sort((a,b)=>b.matched-a.matched);ranked.forEach(x=>add(x.url));}}catch(e){}
+    const scoreTitle=title=>{const t=normal(title),hits=parts.filter(w=>t.includes(w)).length;return t.includes(surname)?hits/parts.length:0;};
+    const summary=await photoJson('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(clean.replace(/ /g,'_')));
+    if(summary&&scoreTitle(summary.title)>=Math.max(.5,parts.length>2?.66:.5))add(summary.thumbnail?.source);
+    for(const query of [clean+' '+team+' cricketer',clean+' '+team+' cricket player']){
+      const u='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrsearch='+encodeURIComponent(query)+'&gsrnamespace=0&gsrlimit=12&prop=pageimages&pithumbsize=500';
+      const j=await photoJson(u),pages=j?.query?.pages||[];
+      pages.map(x=>({page:x,score:scoreTitle(x.title)})).filter(x=>x.page.thumbnail?.source&&x.score>=Math.max(.5,parts.length>2?.66:.5)).sort((a,b)=>b.score-a.score).forEach(x=>add(x.page.thumbnail.source));
+      if(urls.length>=3)break;
+    }
+    const commons='https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch='+encodeURIComponent('"'+clean+'" '+team+' cricket')+'&prop=imageinfo&iiprop=url&iiurlwidth=500';
+    const cj=await photoJson(commons),files=cj?.query?.pages||[];
+    files.map(x=>({url:x.imageinfo?.[0]?.thumburl,score:scoreTitle((x.title||'').replace(/^file:/i,''))})).filter(x=>x.url&&x.score>=Math.max(.5,parts.length>2?.66:.5)).sort((a,b)=>b.score-a.score).forEach(x=>add(x.url));
     return urls;
   }
   async function hydrateOnePhoto(img){
