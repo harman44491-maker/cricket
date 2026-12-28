@@ -334,6 +334,7 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
 .competition-card small{font-size:13px;color:#76695e}
 .flag-crest{font-family:system-ui,sans-serif}
 @media(max-width:700px){.fixture-row{grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);gap:7px;padding:12px 2px;min-height:76px}.fixture-date{grid-column:1/-1;flex-direction:row;justify-content:flex-end;align-items:center;padding-right:4px}.fixture-team{gap:8px}.fixture-team.away{padding-left:0}.fixture-team-copy strong{font-size:14px}.fixture-team-copy small,.fixture-date small{font-size:11px}.mini-crest.flag-crest{width:34px;height:34px;flex-basis:34px;font-size:21px}.competition-grid{grid-template-columns:1fr}}
+.selected-player-data{margin-top:7px}.selected-player-preview{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid rgba(152,178,207,.18);border-radius:9px;background:rgba(224,180,93,.06);min-height:54px}.selected-player-preview .player-avatar{width:42px;height:42px}.selected-player-preview>div:last-child{display:flex;flex-direction:column;gap:4px}.selected-player-preview strong{font-size:12px}.selected-player-preview small{font-size:10px;color:var(--muted)}
 </style>
 <style>
 /* Nationality flag beside every player initials badge and team identity */
@@ -699,7 +700,19 @@ body:before{opacity:.5;background-image:linear-gradient(rgba(150,105,66,.035) 1p
     $('[data-training]').forEach(b=>b.onclick=()=>{let p=player($('#trainingPlayer').value);if(!p)return;let f=b.dataset.training,field=f==='fitness'?'fitness':f;let gain=1+(hash(p.id+Date.now())%3);if(f==='fitness'){p.fitness=Math.min(100,p.fitness+gain+2);}else{p[field]=Math.min(100,p[field]+gain);p.fitness=Math.max(35,p.fitness-(f==='fielding'?2:4));}state.trainingLog=state.trainingLog||[];state.trainingLog.unshift({player:p.name,focus:f.toUpperCase(),gain,date:new Date().toLocaleDateString('en-IN')});state.trainingLog=state.trainingLog.slice(0,30);save(true);toast(p.name+' completed '+f+' training.');renderTraining();});}
 
 
-  function render(){updateSide();({overview:renderOverview,squad:renderSquad,players:renderPlayers,editor:renderEditor,team:renderTeam,fixtures:renderFixtures,settings:renderSettings,match:renderMatch,stats:renderStats,rankings:renderRankings,training:renderTraining}[currentView]||renderOverview)();applyCountryFlags();hydratePlayerPhotos($('#viewRoot'));}
+  function showSelectedPlayerData(root=document){
+    root.querySelectorAll('select').forEach(sel=>{
+      const hasPlayerOptions=[...sel.options].some(o=>!!player(o.value));
+      if(!hasPlayerOptions)return;
+      let box=sel.nextElementSibling;
+      while(box&&box.classList.contains('select-country-indicator'))box=box.nextElementSibling;
+      if(!box||!box.classList.contains('selected-player-data')){box=document.createElement('div');box.className='selected-player-data';if(sel.nextElementSibling?.classList.contains('select-country-indicator'))sel.nextElementSibling.insertAdjacentElement('afterend',box);else sel.insertAdjacentElement('afterend',box);}
+      const draw=()=>{const p=player(sel.value);box.innerHTML=p?'<div class="selected-player-preview">'+playerBadge(p)+'<div><strong>'+esc(p.name)+'</strong><small>'+countryTag(p.team)+' · '+esc(p.role)+' · '+p.age+' years</small></div></div>':'<div class="selected-player-preview muted">No player selected.</div>';hydratePlayerPhotos(box);};
+      if(sel.dataset.playerDataBound!=='1'){sel.addEventListener('change',draw);sel.dataset.playerDataBound='1';}
+      draw();
+    });
+  }
+  function render(){updateSide();({overview:renderOverview,squad:renderSquad,players:renderPlayers,editor:renderEditor,team:renderTeam,fixtures:renderFixtures,settings:renderSettings,match:renderMatch,stats:renderStats,rankings:renderRankings,training:renderTraining}[currentView]||renderOverview)();applyCountryFlags();showSelectedPlayerData($('#viewRoot'));hydratePlayerPhotos($('#viewRoot'));}
   function updateSide(){let d=teamDef(state.team);$('#clubNameSide').innerHTML=countryTag(state.team);$('#clubCrest').innerHTML=countryFlag(state.team);$('#clubCrest').style.background='transparent';$('#managerNameSide').textContent=state.manager;$('#managerTop').textContent=cap(state.manager)||'CM';$('#seasonLabel').textContent='Season '+state.season;$('#careerLabel').textContent=state.careerName;}
   function createNewPlayer(){let id='CUSTOM-'+Date.now().toString(36).toUpperCase();let p={id,name:'New Player',team:state.team,age:22,role:'Batter',batting:60,bowling:20,fielding:65,fitness:90,form:70,potential:80,battingHand:'Right',bowlingStyle:'Occasional',shirtNo:99,custom:true};state.players.push(p);state.editorId=id;save(true);setView('editor');toast('New player record created.');}
   function openPlayerModal(id){let p=player(id);if(!p)return;let d=teamDef(p.team);showModal(`<div class="modal-head"><div><div class="eyebrow">PLAYER PROFILE · ${countryFlag(p.team)} ${esc(p.team)}</div><h2>${esc(p.name)}</h2><p>${esc(p.role)} · ${p.age} years · ${p.battingHand}-hand batter</p></div><button class="modal-close" data-close>×</button></div><div class="grid" style="grid-template-columns:repeat(3,1fr)">${[['BATTING',p.batting],['BOWLING',p.bowling],['FIELDING',p.fielding],['FITNESS',p.fitness],['FORM',p.form],['POTENTIAL',p.potential]].map(x=>`<div class="stat-card"><div class="stat-label">${x[0]}</div><div class="stat-value">${x[1]}</div></div>`).join('')}</div><div class="callout mt-16">Bowling style: ${esc(p.bowlingStyle)} · Shirt number: ${p.shirtNo}</div><div class="form-actions"><button class="btn primary" id="modalEdit">EDIT PLAYER</button></div>`);$('[data-close]').onclick=closeModal;$('#modalEdit').onclick=()=>{closeModal();state.editorId=id;setView('editor');};}
