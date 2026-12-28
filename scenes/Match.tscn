@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3 uid="uid://dx7w2ljp0q1a"]
-
-[ext_resource type="Script" path="res://scripts/match_manager.gd" id="1_match"]
-
-[node name="Match" type="Node3D"]
-script = ExtResource("1_match")
